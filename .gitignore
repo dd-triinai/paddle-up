@@ -1,0 +1,7 @@
+node_modules/
+photos-raw/
+photos-large/
+photos-cut/
+venue-raw/
+tools/*.json
+.claude/

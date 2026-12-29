@@ -1,0 +1,1 @@
+{"name":"paddle-up","version":"1.0.0","private":true,"description":"IPL-style auction game, solo and multiplayer","scripts":{"start":"node server.js","test":"node test.js"},"engines":{"node":">=18"}}
