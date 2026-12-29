@@ -1,7 +1,7 @@
 // Serves the game and relays room state between players. No dependencies.
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 const PORT = +process.env.PORT || 3000, PUB = path.join(__dirname, 'public');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 const FILES = new Set(fs.readdirSync(PUB, { recursive: true }).map(f => f.replace(/\\/g, '/')).filter(f => path.extname(f)));
 const rooms = new Map(); // room -> Map(peer -> {res, presence})
 const okName = s => /^[a-z0-9-]{1,48}$/.test(s || '');

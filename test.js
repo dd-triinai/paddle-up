@@ -1,5 +1,5 @@
 // Plays whole auctions on a fake clock and checks the rules held.   node test.js [mega|mini] [0 short|1 full]
-for (const f of ['players', 'photos', 'squads', 'engine']) require('./public/' + f + '.js');
+for (const f of ['players', 'photos', 'squads', 'stats', 'hands', 'engine']) require('./public/' + f + '.js');
 const assert = require('assert'), [, , only, part] = process.argv;
 for (const kind of ['mega', 'mini']) if (!only || only === kind) for (const full of part ? [+part] : [0, 1]) for (const n of [4, 6, 8, 10]) for (const lv of [0, 1, 2]) {
   let now = 0, asked = 0;
@@ -10,6 +10,10 @@ for (const kind of ['mega', 'mini']) if (!only || only === kind) for (const full
   h.prep(0, E.autoPick(S.cfg, 0), true); let size = 0, wasRt = '';
   while (S.phase !== 'end') {
     now += 100; h.tick(); assert(now < 1e8, 'auction never ends');
+    if (S.phase === 'xi') {
+      const q = E.derive(S).sq[0], a = E.autoSide(q); assert.strictEqual(E.sideBad(q, a), ''); assert(E.sideBad(q, { ...a, xi: a.xi.slice(1) }));
+      h.side(0, { ...a, c: -5 }, true); assert(!S.ok.length, 'a side without a captain was accepted'); h.side(0, a, true); assert(S.ok.includes(0));
+    }
     const D = S.phase === 'prep' ? null : E.derive(S);
     if (S.phase === 'lot' && S.w !== 0) { // a simple human who bids up to a fair price
       const p = D.lot.p, a = E.nextBid(S, p);

@@ -10,7 +10,7 @@ const format = c => c.kind === 'mini' ? { ...FULL, purse: 13000 } : c.full ? { .
 const SLAB = [1800, 1400, 1100, 1800, 1400], UNCAPPED = 400, KEEP = { all: 6, capped: 5, unc: 2 }; // retention prices, highest-rated player first
 const FEE = 1800; // in a mini auction an overseas player is paid at most this; the rest of the bid goes to the BCCI
 const RESERVE = 30; // kept back for every slot still to fill
-const T = { prep: 150000, open: 9000, bid: 6000, sold: 3000, ask: 11000, fastOpen: 500, fastBid: 350, fastSold: 450 };
+const T = { prep: 150000, xi: 120000, open: 9000, bid: 6000, sold: 3000, ask: 11000, fastOpen: 500, fastBid: 350, fastSold: 450 };
 
 const hash = (...a) => { // deterministic 0..1
   let h = 2166136261;
@@ -148,7 +148,7 @@ class Host {
     this.S = S; this.change = onChange; this.now = now; this.end = now() + (S.left || 0); this.aiAt = this.wake(800);
   }
   static fresh(cfg, seats) {
-    return { v: 1, e: 0, seq: 0, phase: 'lobby', cfg, seats, pick: {}, ok: [], rt: null, res: [], b: 0, w: -1, hist: [], out: [], left: 0, dur: 1, paused: false };
+    return { v: 1, e: 0, seq: 0, phase: 'lobby', cfg, seats, pick: {}, ok: [], xi: {}, rt: null, res: [], b: 0, w: -1, hist: [], out: [], left: 0, dur: 1, paused: false };
   }
   push() { this.S.seq++; this.S.left = Math.max(0, this.S.paused ? this.S.left : this.end - this.now()); this.change(this.S); }
   get pace() { return this.S.cfg.quick ? 0.6 : 1; }
@@ -156,7 +156,7 @@ class Host {
   human(t) { return this.S.seats.some(s => s.t === t && !s.ai); }
   setTimer(ms) { ms *= this.pace; this.end = this.now() + ms; this.S.dur = ms; }
   start() { // teams first settle who they keep or release
-    const S = this.S, n = S.seats.filter(s => !s.ai).length; Object.assign(S, { res: [], pick: {}, ok: [], rt: null, phase: 'prep', b: 0, w: -1, hist: [], out: [] });
+    const S = this.S, n = S.seats.filter(s => !s.ai).length; Object.assign(S, { res: [], pick: {}, ok: [], xi: {}, rt: null, phase: 'prep', b: 0, w: -1, hist: [], out: [] });
     this.S.dur = n > 1 ? T.prep : 36e5; this.end = this.now() + this.S.dur; this.push();
   }
   prep(t, ids, ok) { // a manager's list so far; ok = finished
@@ -166,6 +166,11 @@ class Host {
     S.pick = { ...S.pick, [t]: ids }; if (ok) S.ok = [...S.ok, t];
     this.push();
   }
+  side(t, s, ok) { // a manager's playing side so far; ok = finished
+    const S = this.S; if (S.phase !== 'xi' || S.ok.includes(t) || !s || !Array.isArray(s.xi)) return;
+    s = { xi: s.xi.slice(0, 11).map(Number), c: Number(s.c), i: Number(s.i) }; const q = derive(S).sq[t], bad = q ? sideBad(q, s) : 'x';
+    if (bad) return; S.xi = { ...S.xi, [t]: s }; if (ok) S.ok = [...S.ok, t]; this.push();
+  }
   get fast() { // nobody human can or wants to bid on this lot
     const S = this.S, D = derive(S);
     if (!D.lot || S.phase === 'prep') return !D.lot;
@@ -174,7 +179,11 @@ class Host {
   openLot() {
     const S = this.S; Object.assign(S, { b: 0, w: -1, hist: [], out: [] });
     const D = derive(S), done = !D.lot || Object.values(D.sq).every(q => q.list.length >= D.f.hi);
-    if (done) { S.phase = 'end'; S.left = 0; return this.push(); }
+    if (done) { // people name their side before the season starts
+      const men = S.seats.filter(s => !s.ai && s.t >= 0); Object.assign(S, { ok: [], xi: {} });
+      if (!men.length) { S.phase = 'end'; S.left = 0; return this.push(); }
+      S.phase = 'xi'; S.dur = men.length > 1 ? T.xi : 36e5; this.end = this.now() + S.dur; return this.push();
+    }
     S.phase = 'lot';
     const fast = this.fast;
     this.setTimer(fast ? T.fastOpen : T.open * (D.lot.quick ? 0.7 : 1)); this.aiAt = this.now() + (fast ? 60 : 1500 + Math.random() * 1800) * this.pace;
@@ -251,6 +260,9 @@ class Host {
         S.pick = Object.fromEntries(Object.entries(S.pick).filter(([t, ids]) => !unready(S.cfg, +t, ids))); // out of time with an illegal list: use the suggested one
         this.openLot();
       }
+    } else if (S.phase === 'xi') {
+      const men = S.seats.filter(s => !s.ai && s.t >= 0);
+      if (now >= this.end || men.every(s => S.ok.includes(s.t))) { S.phase = 'end'; S.left = 0; this.push(); }
     } else if (S.phase === 'rtm') { if (now >= Math.min(this.end, this.aiAt)) this.answer(); }
     else if (S.phase === 'lot') {
       if (now >= this.end) {
@@ -263,7 +275,8 @@ class Host {
   }
 }
 
-function bestXI(q) {
+// ---------- after the auction: the playing side ----------
+function bestXI(q) { // the highest-rated legal eleven
   const f = XI;
   const left = { ...f.min }; let need = Object.values(left).reduce((a, b) => a + b), xi = [], os = 0;
   for (const x of [...q.list].sort((a, b) => b.p.rating - a.p.rating)) {
@@ -271,11 +284,37 @@ function bestXI(q) {
     if (left[x.p.role] > 0) { left[x.p.role]--; need--; } else if (f.size - xi.length <= need) continue;
     xi.push(x); os += x.p.os;
   }
-  return +(((xi.reduce((s, x) => s + x.p.rating, 0) + (f.size - xi.length) * 55) / f.size)).toFixed(1);
+  return xi.map(x => x.p.id);
 }
+const caps = id => globalThis.STATS?.[id]?.[0] || 0; // IPL matches played
+const canSub = (xi, p) => !p.os || xi.filter(id => PLAYERS[id].os).length < XI.os; // an overseas impact player only if the eleven has three or fewer
+function autoSide(q, xi = bestXI(q)) {
+  const rest = q.list.map(x => x.p).filter(p => !xi.includes(p.id) && canSub(xi, p)).sort((a, b) => b.rating - a.rating || a.id - b.id);
+  return { xi, c: [...xi].sort((a, b) => caps(b) - caps(a) || a - b)[0] ?? -1, i: rest[0]?.id ?? -1 };
+}
+function sideBad(q, s) { // '' when the side may take the field, else what is wrong
+  const own = new Set(q.list.map(x => x.p.id)), xi = s?.xi || [], ps = xi.map(id => PLAYERS[id]), best = bestXI(q);
+  if (new Set(xi).size !== xi.length || xi.some(id => !own.has(id))) return 'Those players are not yours';
+  if (ps.filter(p => p.os).length > XI.os) return 'Only 4 overseas players can start';
+  if (xi.length > XI.size) return 'Only 11 players can start';
+  if (xi.length < best.length) return 'Pick ' + (best.length - xi.length) + ' more';
+  const n = l => r => l.filter(id => PLAYERS[id].role === r).length, mine = n(xi), top = n(best);
+  for (const r in XI.min) if (mine(r) < Math.min(XI.min[r], top(r))) return 'You need at least ' + XI.min[r] + ' ' + ROLE[r] + (XI.min[r] > 1 ? 's' : '');
+  if (xi.length && !xi.includes(s.c)) return 'Choose a captain from your eleven';
+  if (s.i >= 0 && (!own.has(s.i) || xi.includes(s.i))) return 'The impact player must come from the bench';
+  if (s.i >= 0 && !canSub(xi, PLAYERS[s.i])) return 'With 4 overseas starters, the impact player must be Indian';
+  return '';
+}
+function rate(s) { // how strong a side is: its players, plus small gains for a well-built one
+  const ps = s.xi.map(id => PLAYERS[id]), im = PLAYERS[s.i], bat = ps.filter(p => p.role !== 'BOWL'), bowl = ps.filter(p => p.role === 'BOWL' || p.role === 'AR');
+  const base = (ps.reduce((a, p) => a + p.rating, 0) + (XI.size - ps.length) * 55 + (im ? im.rating : 60) * 0.5) / (XI.size + 0.5);
+  const gain = { captain: Math.min(1, caps(s.c) / 150) * 0.5, hands: Math.min(3, bat.filter(p => p.hand === 'L').length, bat.filter(p => p.hand === 'R').length) / 3 * 0.4, bowling: bowl.length >= 6 && bowl.some(p => p.kind === 'SPIN' || /spin/i.test(p.arm || '')) ? 0.4 : 0 };
+  return { base, gain, all: +(base + gain.captain + gain.hands + gain.bowling).toFixed(1) };
+}
+const sideOf = (S, D, t) => { const s = S.xi?.[t]; return s && !sideBad(D.sq[t], s) ? s : autoSide(D.sq[t]); };
 function season(S) { // same seed and squads give every page the same season
   const D = derive(S), str = {}, row = {}; let g = 0;
-  for (const t of S.cfg.teams) { str[t] = bestXI(D.sq[t]); row[t] = { t, str: str[t], w: 0, l: 0, nrr: 0 }; }
+  for (const t of S.cfg.teams) { str[t] = rate(sideOf(S, D, t)).all; row[t] = { t, str: str[t], w: 0, l: 0, nrr: 0 }; }
   const play = (a, b) => {
     const pr = 1 / (1 + Math.exp((str[b] - str[a]) / 4)), r = hash(S.cfg.seed, 'game', ++g, S.res.length), m = Math.abs(pr - r) * 1.6;
     const [w, l] = r < pr ? [a, b] : [b, a]; return { w, l, m };
@@ -293,5 +332,5 @@ function season(S) { // same seed and squads give every page the same season
 // Results travel between pages as six characters each, so a 200-lot auction still fits in a room.
 const pack = res => res.map(([id, t, a, r]) => id.toString(36).padStart(2, '0') + (t < 0 ? '-' : (t + (r ? 10 : 0)).toString(36)) + a.toString(36).padStart(3, '0')).join('');
 const unpack = s => (String(s).match(/.{6}/g) || []).map(x => { const c = x[2] === '-' ? -1 : parseInt(x[2], 36), r = c > 9; return [parseInt(x.slice(0, 2), 36), r ? c - 10 : c, parseInt(x.slice(3), 36), ...(r ? [1] : [])]; });
-globalThis.E = { T, KEEP, SLAB, UNCAPPED, FEE, format, hash, worth, step, nextBid, money, club, checkPick, unready, autoPick, retained, pickOf, order, derive, needs, maxBid, block, canMatch, limit, Host, bestXI, season, ROLE, pack, unpack };
+globalThis.E = { T, KEEP, SLAB, UNCAPPED, FEE, format, hash, worth, step, nextBid, money, club, checkPick, unready, autoPick, retained, pickOf, order, derive, needs, maxBid, block, canMatch, limit, Host, XI, bestXI, autoSide, sideBad, canSub, rate, sideOf, season, ROLE, pack, unpack };
 }
