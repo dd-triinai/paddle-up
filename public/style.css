@@ -146,3 +146,12 @@ dialog li{padding:4px 0;font-size:15px;overflow-wrap:anywhere}dialog a{color:#9f
 .poster .lineup img:nth-child(n){filter:none}
 .poster .lineup img:nth-child(1){left:-7%;width:50%;height:80%}.poster .lineup img:nth-child(2){right:-9%;width:50%;height:80%}.poster .lineup img:nth-child(3){left:24%;width:52%;height:100%}
 @media(min-width:821px){.poster{position:sticky;top:0;height:100vh;height:100dvh;align-self:start}}
+@media(max-width:600px){
+.star{height:max(232px,calc(100dvh - 580px))}
+.star img.small{inset:auto 0 0;height:98%!important;max-width:96%;padding:0;border-radius:0;background:none;box-shadow:none;-webkit-mask:linear-gradient(#000 80%,#0000);mask:linear-gradient(#000 80%,#0000)}
+.star::after{content:"";position:absolute;inset:auto 0 0;height:96px;background:linear-gradient(#0000,#0c1330e0)}
+.set{color:#fff;text-shadow:0 1px 6px #000}
+.btns>*{padding-inline:6px}
+}
+@media(max-height:480px) and (orientation:landscape){.stage{min-height:0;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr)}.poster{min-height:300px}.star{min-height:236px}.star img.small{height:92%!important}.board{padding-block:8px;align-self:start}.board dl{display:none}.name{font-size:36px;margin:0}.now .amt{padding:6px 16px}.now .big{font-size:42px}}
+@media(max-width:600px){.desk div i{font-size:12px;letter-spacing:-.2px;gap:4px;justify-content:space-between}}
